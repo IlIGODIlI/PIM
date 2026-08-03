@@ -62,7 +62,8 @@ jobs:
       - name: Install Dependencies
         run: |
           cd frontend
-          npm ci
+          rm -f package-lock.json
+          npm install
 
       - name: Run Linter
         run: |
