@@ -1,19 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import api from '../services/api';
+import { materialsById } from '../data';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell, PieChart, Pie } from 'recharts';
 
-const inventoryItems: Record<string, any> = {
-  "a0000000-0000-0000-0000-000000000001": { desc: "Boots, Combat", au: "Prs", part_no: "MTRL-01" },
-  "a0000000-0000-0000-0000-000000000002": { desc: "Combat Dress", au: "Nos", part_no: "MTRL-02" },
-  "a0000000-0000-0000-0000-000000000003": { desc: "Sleeping Bag", au: "Nos", part_no: "MTRL-03" },
-  "a0000000-0000-0000-0000-000000000004": { desc: "Rucksack", au: "Nos", part_no: "MTRL-04" },
-  "a0000000-0000-0000-0000-000000000005": { desc: "Helmet, Ballistic", au: "Nos", part_no: "MTRL-05" },
-  "a0000000-0000-0000-0000-000000000006": { desc: "Jacket, Extreme Cold Weather", au: "Nos", part_no: "MTRL-06" },
-  "a0000000-0000-0000-0000-000000000007": { desc: "Gloves, Woolen", au: "Prs", part_no: "MTRL-07" },
-  "a0000000-0000-0000-0000-000000000008": { desc: "Socks, Worsted", au: "Prs", part_no: "MTRL-08" },
-  "a0000000-0000-0000-0000-000000000009": { desc: "Belt, Web", au: "Nos", part_no: "MTRL-09" },
-  "a0000000-0000-0000-0000-000000000010": { desc: "Cap, FS", au: "Nos", part_no: "MTRL-10" },
-};
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8b5cf6', '#ec4899', '#14b8a6', '#f59e0b', '#64748b', '#ef4444'];
 
@@ -23,7 +12,7 @@ export default function AnalyticsDashboard() {
   const [hoveredDemand, setHoveredDemand] = useState<any>(null);
 
   useEffect(() => {
-    api.get('/demands').then(res => setDemands(res.data)).catch(console.error);
+    api.get('/demands/', { params: { limit: 200 } }).then(res => setDemands(res.data)).catch(console.error);
   }, []);
 
   const drafts = demands.filter(d => d.status === 'Draft');
@@ -52,12 +41,7 @@ export default function AnalyticsDashboard() {
   const getPieData = (demand: any) => {
     if (!demand || !demand.items) return [];
     return demand.items.map((item: any) => {
-      let inv = inventoryItems[item.material_id];
-      if (!inv && item.material_id) {
-        const normalized = item.material_id.replace(/-/g, '');
-        const foundKey = Object.keys(inventoryItems).find(k => k.replace(/-/g, '') === normalized);
-        if (foundKey) inv = inventoryItems[foundKey];
-      }
+      const inv = materialsById[item.material_id];
       return {
         name: inv ? inv.desc : 'Custom Item',
         value: item.quantity_demanded

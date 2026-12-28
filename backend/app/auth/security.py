@@ -1,23 +1,35 @@
-from datetime import datetime, timedelta
-from typing import Optional
-from jose import JWTError, jwt
-from passlib.context import CryptContext
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+import jwt
+
 from app.core.config import settings
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+ALGORITHM = "HS256"
+_DUMMY_HASH = bcrypt.hashpw(b"no such user", bcrypt.gensalt())
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
 
-def get_password_hash(password: str) -> str:
-    return pwd_context.hash(password)
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=15)
-    to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-    return encoded_jwt
+
+def verify_password(password: str, hashed: str | None) -> bool:
+    """Do the same work for unknown users, so timing doesn't reveal who exists."""
+    encoded = password.encode()
+    if len(encoded) > 72:  # bcrypt's limit
+        return False
+    matches = bcrypt.checkpw(encoded, hashed.encode() if hashed else _DUMMY_HASH)
+    return matches and hashed is not None
+
+
+def create_access_token(username: str) -> str:
+    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    return jwt.encode({"sub": username, "exp": expires}, settings.SECRET_KEY, algorithm=ALGORITHM)
+
+
+def read_access_token(token: str) -> str | None:
+    try:
+        return jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM],
+                          options={"require": ["exp", "sub"]})["sub"]
+    except jwt.PyJWTError:
+        return None

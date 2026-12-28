@@ -8,7 +8,7 @@ class GatePass(Base):
     __tablename__ = "gate_passes"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     pass_number = Column(String, unique=True, index=True)
-    voucher_id = Column(UUID(as_uuid=True), ForeignKey("vouchers.id"))
+    voucher_id = Column(UUID(as_uuid=True), ForeignKey("vouchers.id"), unique=True)
     generated_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     issue_date = Column(DateTime, default=datetime.utcnow)
     
@@ -43,6 +43,6 @@ class ConvoyNote(Base):
     __tablename__ = "convoy_notes"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     note_number = Column(String, unique=True, index=True)
-    voucher_id = Column(UUID(as_uuid=True), ForeignKey("vouchers.id"))
+    voucher_id = Column(UUID(as_uuid=True), ForeignKey("vouchers.id"), unique=True)
     generated_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     issue_date = Column(DateTime, default=datetime.utcnow)

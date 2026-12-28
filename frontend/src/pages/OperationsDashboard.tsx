@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import api from '../services/api';
+import api, { openPdf } from '../services/api';
 
 const OperationsDashboard = () => {
   const [vouchers, setVouchers] = useState<any[]>([]);
@@ -11,7 +11,7 @@ const OperationsDashboard = () => {
   const [showDispatchModal, setShowDispatchModal] = useState<string | null>(null);
   const [dispatchData, setDispatchData] = useState({ 
     desp_mode: 'Road', veh_type: 'Truck', tot_no_of_veh: '1', destination: 'Central Depot', 
-    driver_name: 'John Doe', escort_by: 'Sgt. Smith', consignee: '', weight: '', qty: '', 
+    driver_name: '', escort_by: '', consignee: '', weight: '', qty: '', 
     no_of_pkgs_loaded: '', loaded_by_no: '', loaded_by_rank: '', loaded_by_name: '', 
     checked_by_no: '', checked_by_rank: '', checked_by_name: '', escort_by_no: '', 
     escort_by_rank: '', escort_by_name: '', collection_party_id_no: '', 
@@ -54,7 +54,12 @@ const OperationsDashboard = () => {
   const handlePackSubmit = async () => {
     if (!showPackModal) return;
     try {
-      await api.post(`/packing/from-voucher/${showPackModal}?weight_kgs=${packData.weight}&volume_mtr=${packData.volume}&package_type=${packData.package_type}&pkg_method=${packData.pkg_method}&remarks=${packData.remarks}`);
+      await api.post(`/packing/from-voucher/${showPackModal}`, null, {
+        params: {
+          weight_kgs: packData.weight, volume_mtr: packData.volume, package_type: packData.package_type,
+          pkg_method: packData.pkg_method, remarks: packData.remarks,
+        },
+      });
       setShowPackModal(null);
       showAlert("Success", "Packing Note successfully generated!");
       fetchVouchers();
@@ -157,15 +162,15 @@ const OperationsDashboard = () => {
                 <td style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button className="btn btn-outline" style={{ borderColor: 'var(--warning)', color: 'var(--warning)', fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => setShowPackModal(v.id)}>Pack Stores</button>
-                    <button className="btn btn-outline" style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => window.open(`http://127.0.0.1:8000/packing/from-voucher/${v.id}/pdf`, '_blank')}>Print Pack Note</button>
+                    <button className="btn btn-outline" style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => openPdf(`/packing/from-voucher/${v.id}/pdf`)}>Print Pack Note</button>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button className="btn btn-outline" style={{ borderColor: 'var(--info)', color: 'var(--info)', fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => handleGenerateConvoy(v.id)}>Gen Convoy Note</button>
-                    <button className="btn btn-outline" style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => window.open(`http://127.0.0.1:8000/traffic/convoy-note/${v.id}/pdf`, '_blank')}>Print Convoy Note</button>
+                    <button className="btn btn-outline" style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => openPdf(`/traffic/convoy-note/${v.id}/pdf`)}>Print Convoy Note</button>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button className="btn btn-primary" style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => setShowDispatchModal(v.id)}>Dispatch Gate Pass</button>
-                    <button className="btn btn-outline" style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => window.open(`http://127.0.0.1:8000/traffic/gate-pass/from-voucher/${v.id}/pdf`, '_blank')}>Print Gate Pass</button>
+                    <button className="btn btn-outline" style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => openPdf(`/traffic/gate-pass/from-voucher/${v.id}/pdf`)}>Print Gate Pass</button>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button className="btn btn-outline" style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontSize: '0.8rem', padding: '0.25rem 0.5rem' }} onClick={() => handleGenerateDRS(v.id)}>1. Gen DRS</button>

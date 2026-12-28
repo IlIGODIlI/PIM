@@ -9,7 +9,7 @@ class Voucher(Base):
     __tablename__ = "vouchers"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     voucher_number = Column(String, unique=True, index=True)
-    demand_id = Column(UUID(as_uuid=True), ForeignKey("demands.id"))
+    demand_id = Column(UUID(as_uuid=True), ForeignKey("demands.id"), unique=True)
     generated_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     issue_date = Column(DateTime, default=datetime.utcnow)
     

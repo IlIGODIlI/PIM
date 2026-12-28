@@ -3,7 +3,10 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from app.traffic.models import GatePass, ConvoyNote
 from app.voucher.models import Voucher
-from app.audit.models import AuditLog
+from app.audit.service import record
+from app.demand.service import _move
+from app.packing.models import PackingNote
+from app.voucher.service import get_voucher_or_404
 
 from app.core.sequence import generate_document_sequence
 
@@ -18,9 +21,10 @@ def create_gate_pass(
     collection_party_id_no: str, collection_party_id_type: str,
     collection_party_contact_no: str, authority: str
 ):
-    voucher = db.query(Voucher).filter(Voucher.id == voucher_id).first()
-    if not voucher:
-        raise HTTPException(status_code=404, detail="Voucher not found")
+    voucher = get_voucher_or_404(db, voucher_id)
+    if not db.query(PackingNote).filter(PackingNote.voucher_id == voucher_id).first():
+        raise HTTPException(status_code=409, detail="Pack the stores before dispatching them")
+    _move(db, voucher.demand, "Vouchered", "Dispatched")
         
     pass_num = generate_document_sequence(db, "GP")
     pass_obj = GatePass(
@@ -53,8 +57,7 @@ def create_gate_pass(
     )
     db.add(pass_obj)
     
-    log = AuditLog(user_id=user_id, action="Gate Pass Generated", new_value={"gate_pass_id": str(pass_obj.id)})
-    db.add(log)
+    record(db, user_id, f"{pass_num} dispatched", voucher.demand_id, notify=voucher.demand.created_by)
     db.commit()
     db.refresh(pass_obj)
     return pass_obj
@@ -75,7 +78,7 @@ def generate_gatepass_pdf(db: Session, voucher_id: uuid.UUID):
     unit = db.query(Unit).filter(Unit.id == demand.requesting_unit_id).first()
     depot = db.query(Depot).filter(Depot.id == demand.issuing_depot_id).first()
     
-    unit_name = unit.name if unit else "15 JAK LI"
+    unit_name = unit.name if unit else "Unknown unit"
     depot_name = depot.name if depot else "Central Depot"
         
     buffer = io.BytesIO()
@@ -127,7 +130,7 @@ def generate_gatepass_pdf(db: Session, voucher_id: uuid.UUID):
     c.drawString(50, y, "Authority")
     c.drawString(130, y, f": {pass_obj.authority or '-'}")
     
-    c.drawString(240, y, "Army No")
+    c.drawString(240, y, "Service No")
     c.drawString(320, y, f": {pass_obj.escort_by_no or '-'}")
     
     c.drawString(410, y, "Escort Name   :")
@@ -138,7 +141,7 @@ def generate_gatepass_pdf(db: Session, voucher_id: uuid.UUID):
     c.drawString(130, y, f": {pass_obj.escort_by_no or '-'}")  # Assuming escort ID No is Army No for now if not provided
     
     c.drawString(240, y, "Escort ID Type :")
-    c.drawString(320, y, f"Military ID")
+    c.drawString(320, y, "Service ID")
     
     c.drawString(410, y, "No of IVs")
     c.drawString(490, y, f"1")
@@ -200,9 +203,9 @@ def generate_gatepass_pdf(db: Session, voucher_id: uuid.UUID):
     return buffer
 
 def create_convoy_note(db: Session, voucher_id: uuid.UUID, user_id: uuid.UUID):
-    voucher = db.query(Voucher).filter(Voucher.id == voucher_id).first()
-    if not voucher:
-        raise HTTPException(status_code=404, detail="Voucher not found")
+    voucher = get_voucher_or_404(db, voucher_id)
+    if db.query(ConvoyNote).filter(ConvoyNote.voucher_id == voucher_id).first():
+        raise HTTPException(status_code=409, detail="A convoy note already exists for this voucher")
         
     note_num = generate_document_sequence(db, "ICN")
     note_obj = ConvoyNote(
@@ -212,8 +215,7 @@ def create_convoy_note(db: Session, voucher_id: uuid.UUID, user_id: uuid.UUID):
     )
     db.add(note_obj)
     
-    log = AuditLog(user_id=user_id, action="Convoy Note Generated", new_value={"convoy_note_id": str(note_obj.id)})
-    db.add(log)
+    record(db, user_id, f"{note_num} convoy note issued", voucher.demand_id)
     db.commit()
     db.refresh(note_obj)
     return note_obj
@@ -234,7 +236,7 @@ def generate_convoy_pdf(db: Session, voucher_id: uuid.UUID):
     unit = db.query(Unit).filter(Unit.id == demand.requesting_unit_id).first()
     depot = db.query(Depot).filter(Depot.id == demand.issuing_depot_id).first()
     
-    unit_name = unit.name if unit else "15 JAK LI"
+    unit_name = unit.name if unit else "Unknown unit"
     depot_name = depot.name if depot else "Central Depot"
     
     gate_pass = db.query(GatePass).filter(GatePass.voucher_id == voucher_id).first()
@@ -251,7 +253,7 @@ def generate_convoy_pdf(db: Session, voucher_id: uuid.UUID):
     
     # Title
     c.setFont("Helvetica-Bold", 12)
-    c.drawCentredString(300, 780, "ORDNANCE CONVOY NOTE")
+    c.drawCentredString(300, 780, "CONVOY NOTE")
     c.line(220, 778, 380, 778) # Underline
     
     # Top fields

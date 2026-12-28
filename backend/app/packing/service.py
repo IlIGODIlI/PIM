@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from app.packing.models import PackingNote
 from app.voucher.models import Voucher
-from app.audit.models import AuditLog
+from app.audit.service import record
+from app.voucher.service import get_voucher_or_404
 from app.core.sequence import generate_document_sequence
 
 def create_packing_note(
@@ -12,10 +13,7 @@ def create_packing_note(
     package_type: str, pkg_method: str, remarks: str,
     user_id: uuid.UUID
 ):
-    voucher = db.query(Voucher).filter(Voucher.id == voucher_id).first()
-    if not voucher:
-        raise HTTPException(status_code=404, detail="Voucher not found")
-        
+    voucher = get_voucher_or_404(db, voucher_id)
     existing = db.query(PackingNote).filter(PackingNote.voucher_id == voucher_id).first()
     if existing:
         raise HTTPException(status_code=400, detail="Packing note already generated for this voucher")
@@ -23,6 +21,7 @@ def create_packing_note(
     note = PackingNote(
         packing_note_number=generate_document_sequence(db, "PKN"),
         voucher_id=voucher.id,
+        packed_by=user_id,
         weight_kgs=weight_kgs,
         volume_mtr=volume_mtr,
         width_mtr=width_mtr,
@@ -33,8 +32,7 @@ def create_packing_note(
     )
     db.add(note)
     
-    log = AuditLog(user_id=user_id, action="Packing Note Created", new_value={"packing_note_id": str(note.id)})
-    db.add(log)
+    record(db, user_id, f"{note.packing_note_number} packed", voucher.demand_id)
     
     db.commit()
     db.refresh(note)
@@ -54,7 +52,7 @@ def generate_packing_pdf(db: Session, voucher_id: uuid.UUID):
     demand = voucher.demand
     from app.master.models import Unit
     unit = db.query(Unit).filter(Unit.id == demand.requesting_unit_id).first()
-    consignee_name = unit.name if unit else "15 JAK LI"
+    consignee_name = unit.name if unit else "Unknown unit"
     item = demand.items[0] if demand.items else None
         
     buffer = io.BytesIO()

@@ -5,7 +5,8 @@ from app.voucher.router import router as voucher_router
 from app.packing.router import router as packing_router
 from app.traffic.router import router as traffic_router
 from app.receipt.router import router as receipt_router
-from app.core.database import engine, Base
+from app.core.config import settings
+from app.core.database import Base, engine
 from app.users import models as user_models
 from app.audit import models as audit_models
 from app.master import models as master_models
@@ -16,28 +17,18 @@ from app.traffic import models as traffic_models
 from app.receipt import models as receipt_models
 from app.inventory import models as inventory_models
 
-# Initialize DB tables (for development MVP)
-user_models.Base.metadata.create_all(bind=engine)
-audit_models.Base.metadata.create_all(bind=engine)
-master_models.Base.metadata.create_all(bind=engine)
-demand_models.Base.metadata.create_all(bind=engine)
-voucher_models.Base.metadata.create_all(bind=engine)
-packing_models.Base.metadata.create_all(bind=engine)
-traffic_models.Base.metadata.create_all(bind=engine)
-receipt_models.Base.metadata.create_all(bind=engine)
-inventory_models.Base.metadata.create_all(bind=engine)
-
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.analytics.router import router as analytics_router
 from app.audit.router import router as audit_router
 
+Base.metadata.create_all(bind=engine)  # there are no migrations yet
+
 app = FastAPI(title="ADN Logistics Platform")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=settings.CORS_ORIGINS.split(","),
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -1,58 +1,36 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import api from '../services/api';
+import api, { errorMessage } from '../services/api';
+import { DEPOTS, MATERIALS, UNITS, materialsById, materialsByPartNo, unitName } from '../data';
 
 const DemandForm = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [demand, setDemand] = useState({
-    requesting_unit_id: '11111111-1111-1111-1111-11111111111a', 
-    issuing_depot_id: '22222222-2222-2222-2222-22222222222a', 
+    requesting_unit_id: UNITS[0].id, 
+    issuing_depot_id: DEPOTS[0].id, 
     precedence: 'Routine',
     type_of_issue: 'LP ESG',
     authority: 'Initial Scaling',
-    unit_name: '15 JAK LI',
+    unit_name: UNITS[0].name,
     brigade: 'X Brigade',
     items: [] as any[]
   });
   const [status, setStatus] = useState('Draft');
 
-  const inventoryItems: Record<string, any> = {
-    "MTRL-01": { id: "a0000000-0000-0000-0000-000000000001", desc: "Boots, Combat", au: "Prs", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "AHQ Order", part_no: "MTRL-01" },
-    "MTRL-02": { id: "a0000000-0000-0000-0000-000000000002", desc: "Combat Dress", au: "Nos", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "AHQ Order", part_no: "MTRL-02" },
-    "MTRL-03": { id: "a0000000-0000-0000-0000-000000000003", desc: "Sleeping Bag", au: "Nos", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "Initial Scaling", part_no: "MTRL-03" },
-    "MTRL-04": { id: "a0000000-0000-0000-0000-000000000004", desc: "Rucksack", au: "Nos", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "Initial Scaling", part_no: "MTRL-04" },
-    "MTRL-05": { id: "a0000000-0000-0000-0000-000000000005", desc: "Helmet, Ballistic", au: "Nos", condition: "Serviceable", type_of_issue: "Unit Local Purchase", auth: "Command Release Order", part_no: "MTRL-05" },
-    "MTRL-06": { id: "a0000000-0000-0000-0000-000000000006", desc: "Jacket, Extreme Cold Weather", au: "Nos", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "AHQ Order", part_no: "MTRL-06" },
-    "MTRL-07": { id: "a0000000-0000-0000-0000-000000000007", desc: "Gloves, Woolen", au: "Prs", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "AHQ Order", part_no: "MTRL-07" },
-    "MTRL-08": { id: "a0000000-0000-0000-0000-000000000008", desc: "Socks, Worsted", au: "Prs", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "AHQ Order", part_no: "MTRL-08" },
-    "MTRL-09": { id: "a0000000-0000-0000-0000-000000000009", desc: "Belt, Web", au: "Nos", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "Initial Scaling", part_no: "MTRL-09" },
-    "MTRL-10": { id: "a0000000-0000-0000-0000-00000000010", desc: "Cap, FS", au: "Nos", condition: "Serviceable", type_of_issue: "Life Cycle Clothing", auth: "Initial Scaling", part_no: "MTRL-10" },
-  };
-
-  const getBrigadeForUnit = (unit: string) => {
-    const u = unit.toLowerCase();
-    if (u.includes('jak li')) return 'X Brigade';
-    if (u.includes('rajput')) return 'Y Brigade';
-    if (u.includes('dogra')) return 'Z Brigade';
-    return '';
-  };
-
+  
   useEffect(() => {
     if (id) {
       api.get(`/demands/${id}`).then(res => {
         // When fetching, mapping material_id to mtrl_input
         const fetchedDemand = res.data;
-        if (!fetchedDemand.unit_name) fetchedDemand.unit_name = '15 JAK LI';
-        if (!fetchedDemand.brigade) fetchedDemand.brigade = getBrigadeForUnit(fetchedDemand.unit_name);
+        fetchedDemand.unit_name = unitName(fetchedDemand.requesting_unit_id);
         
         fetchedDemand.items = fetchedDemand.items.map((item: any) => {
-           const foundKey = Object.keys(inventoryItems).find(k => inventoryItems[k].id === item.material_id);
-           item.mtrl_input = foundKey || item.material_id;
-           if (foundKey) {
-             item.description = inventoryItems[foundKey].desc;
-             item.au = inventoryItems[foundKey].au;
-           }
+           const known = materialsById[item.material_id];
+           item.mtrl_input = known?.part_no ?? '';
+           item.description = known?.desc ?? 'Unknown item';
+           item.au = known?.au ?? 'Nos';
            return item;
         });
 
@@ -65,13 +43,12 @@ const DemandForm = () => {
   }, [id]);
 
   const addItem = () => {
-    const generatedUuid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : '33333333-3333-3333-3333-333333333333';
     setDemand({ 
       ...demand, 
       items: [
         ...demand.items, 
         { 
-          material_id: generatedUuid, 
+          material_id: '', 
           mtrl_input: '',
           description: '',
           au: 'Nos',
@@ -96,8 +73,8 @@ const DemandForm = () => {
     const newItems = [...demand.items];
     newItems[index].mtrl_input = mtrl_input;
     
-    if (inventoryItems[mtrl_input]) {
-      const inv = inventoryItems[mtrl_input];
+    const inv = materialsByPartNo[mtrl_input];
+    if (inv) {
       newItems[index].material_id = inv.id;
       newItems[index].description = inv.desc;
       newItems[index].au = inv.au;
@@ -106,14 +83,15 @@ const DemandForm = () => {
       newItems[index].authority = inv.auth;
       newItems[index].part_no = inv.part_no;
     } else {
-      newItems[index].material_id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : '33333333-3333-3333-3333-33333333333a';
+      newItems[index].material_id = '';
+      newItems[index].description = '';
     }
     setDemand({ ...demand, items: newItems });
   };
 
-  const handleUnitChange = (unit_name: string) => {
-    const brigade = getBrigadeForUnit(unit_name);
-    setDemand({ ...demand, unit_name, brigade });
+  const handleUnitChange = (unitId: string) => {
+    const unit = UNITS.find(u => u.id === unitId)!;
+    setDemand({ ...demand, requesting_unit_id: unit.id, unit_name: unit.name, brigade: unit.brigade });
   };
 
   const removeItem = (index: number) => {
@@ -122,36 +100,51 @@ const DemandForm = () => {
     setDemand({ ...demand, items: newItems });
   };
 
-  const handleSave = async () => {
-    const cleanedDemand = { ...demand };
-    cleanedDemand.items = cleanedDemand.items.map(item => {
-      if (!item.material_id || item.material_id.trim() === '') {
-        item.material_id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : '33333333-3333-3333-3333-33333333333a';
-      }
-      return item;
-    });
-
+  /** Returns whether it worked, so a failed save is never followed by a submit. */
+  const save = async (): Promise<boolean> => {
+    if (demand.items.some(item => !item.material_id || !(item.quantity_demanded > 0))) {
+      alert('Pick a listed material and a quantity above zero for every row.');
+      return false;
+    }
+    const body = {
+      requesting_unit_id: demand.requesting_unit_id,
+      issuing_depot_id: demand.issuing_depot_id,
+      brigade: demand.brigade,
+      items: demand.items.map(item => ({
+        material_id: item.material_id,
+        quantity_demanded: item.quantity_demanded,
+        part_no: item.part_no,
+        condition: item.condition,
+        precedence: item.precedence,
+        type_of_issue: item.type_of_issue,
+        authority: item.authority,
+      })),
+    };
     try {
       if (id) {
-        await api.put(`/demands/${id}`, cleanedDemand);
-        alert("Draft saved!");
+        await api.put(`/demands/${id}`, body);
       } else {
-        const res = await api.post('/demands/', cleanedDemand);
+        const res = await api.post('/demands/', body);
         navigate(`/edit/${res.data.id}`);
       }
-    } catch (e: any) {
-      alert("Failed to save draft.");
+      return true;
+    } catch (e) {
+      alert(errorMessage(e, 'Failed to save draft.'));
+      return false;
     }
   };
 
+  const handleSave = async () => {
+    if (await save() && id) alert('Draft saved!');
+  };
+
   const handleSubmit = async () => {
-    if (!id) return;
+    if (!id || !(await save())) return;
     try {
-      await handleSave();
       await api.post(`/demands/${id}/submit`);
       navigate('/');
-    } catch (e: any) {
-      alert("Submission failed.");
+    } catch (e) {
+      alert(errorMessage(e, 'Submission failed.'));
     }
   };
 
@@ -171,21 +164,6 @@ const DemandForm = () => {
         </div>
       </div>
 
-      <datalist id="unit-list">
-        <option value="15 JAK LI" />
-        <option value="5 Rajput" />
-        <option value="9 Dogra" />
-      </datalist>
-      <datalist id="depot-list">
-        <option value="Central Depot" />
-        <option value="Northern Depot" />
-        <option value="Eastern Depot" />
-      </datalist>
-      <datalist id="station-list">
-        <option value="Jammu Tawi" />
-        <option value="Pathankot" />
-        <option value="Udhampur" />
-      </datalist>
       <datalist id="au-list">
         <option value="Nos" />
         <option value="Prs" />
@@ -195,15 +173,13 @@ const DemandForm = () => {
       </datalist>
       <datalist id="auth-list">
         <option value="Initial Scaling" />
-        <option value="AHQ Order" />
+        <option value="Head Office Order" />
         <option value="Command Release Order" />
       </datalist>
       
       {/* Material Autofill Datalist */}
       <datalist id="material-list">
-        {Object.keys(inventoryItems).map(key => (
-          <option key={key} value={key}>{inventoryItems[key].desc}</option>
-        ))}
+        {MATERIALS.map(m => <option key={m.id} value={m.part_no}>{m.desc}</option>)}
       </datalist>
 
       <div className="glass-card" style={{ padding: '0', overflowX: 'auto' }}>
@@ -238,16 +214,20 @@ const DemandForm = () => {
               <tr key={idx}>
                 {/* Demand Level Fields mapped per row visually but modifying global demand state */}
                 <td>
-                  <input className="input-field" disabled={readOnly} value={demand.unit_name} onChange={e => handleUnitChange(e.target.value)} list="unit-list" style={{ width: '120px' }} />
+                  <select className="input-field" disabled={readOnly} value={demand.requesting_unit_id} onChange={e => handleUnitChange(e.target.value)} style={{ width: '140px' }}>
+                    {UNITS.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
                 </td>
                 <td>
                   <input className="input-field" disabled value={demand.brigade} style={{ width: '100px' }} />
                 </td>
                 <td>
-                  <input className="input-field" disabled={readOnly} defaultValue="Central Depot" list="depot-list" style={{ width: '120px' }} />
+                  <select className="input-field" disabled={readOnly} value={demand.issuing_depot_id} onChange={e => setDemand({ ...demand, issuing_depot_id: e.target.value })} style={{ width: '150px' }}>
+                    {DEPOTS.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
                 </td>
                 <td>
-                  <input className="input-field" disabled={readOnly} defaultValue="Jammu Tawi" list="station-list" style={{ width: '150px' }} />
+                  <input className="input-field" disabled value={UNITS.find(u => u.id === demand.requesting_unit_id)?.station ?? ''} style={{ width: '150px' }} />
                 </td>
                 
                 {/* Item Level Fields */}

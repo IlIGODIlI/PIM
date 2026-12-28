@@ -1,117 +1,71 @@
-# Advanced Inventory Management System (AIMS)
+# ADN Logistics
 
-A highly scalable, robust inventory management solution designed to provide real-time tracking, validation, and analytics for complex supply chain operations. 
+A stores workflow: a unit asks for items, an officer approves, a depot reserves stock, and each step leaves a document and an audit entry.
 
-## 🏗 System Architecture
+**Stack:** FastAPI, SQLAlchemy, PostgreSQL (or SQLite), React, TypeScript.
 
-The system follows a modern decoupled architecture utilizing a React/TypeScript frontend and a Python backend, supported by PostgreSQL and Redis.
+All units, places and stock in this project are fictional.
 
-```mermaid
-graph TD
-    Client[Web Client - React/Vite] -->|REST API| API[API Gateway / Backend]
-    API -->|Read/Write| DB[(PostgreSQL Database)]
-    API -->|Cache/Sessions| Cache[(Redis Cache)]
-    
-    subgraph Frontend Services
-        UI[UI Components]
-        State[State Management]
-        Router[React Router]
-    end
-    
-    subgraph Backend Services
-        Auth[Authentication & Authorization]
-        Inventory[Inventory Management Service]
-        Analytics[Analytics Engine]
-        Validation[Validation Logic]
-    end
-```
-
-## 🔄 Core Workflows
-
-The application handles complex state transitions for demand requests, validations, and dispatches.
+## The workflow
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Draft: Create Demand
-    Draft --> PendingValidation: Submit
-    PendingValidation --> Approved: Control Officer Validates
-    PendingValidation --> Rejected: Control Officer Rejects
-    Approved --> Vouchered: Store Keeper Processes
-    Vouchered --> Dispatched: Operations Dispatches
-    Dispatched --> Completed: Receiver Acknowledges
+    [*] --> Draft
+    Draft --> Submitted: Unit
+    Submitted --> Approved: Control Officer
+    Submitted --> Rejected: Control Officer, with a reason
+    Approved --> Vouchered: Store Keeper, stock is reserved
+    Vouchered --> Dispatched: Operations, after packing
+    Dispatched --> Completed: received and inspected
 ```
 
-## 🚀 Getting Started
+Steps can't be skipped or repeated. If stock runs short, the voucher reserves what exists and issues a certificate for the rest.
 
-### Prerequisites
-- Node.js (v18+)
-- Python (v3.10+)
-- Docker & Docker Compose
+## The interesting parts
 
-### 1. Start Infrastructure Services
-The project uses Docker Compose to easily spin up the database and cache.
+- **Stock can't be promised twice.** Reserving is one `UPDATE` that rechecks the quantity in its `WHERE` clause, and a database constraint refuses negative stock. A test has 12 threads ask for 36 items when 20 exist.
+- **Document numbers don't collide.** One upsert reads and increments the counter.
+- **An audit entry is saved with its change, or neither is.**
+- **Every route needs a login.** A test walks the whole API and fails if a new route is left open.
+- **Two pairs of eyes.** Nobody can approve a demand they created.
+
+## Run it
+
 ```bash
-docker-compose up -d
-```
-This will start:
-- PostgreSQL on port 5432
-- Redis on port 6379
+docker compose up -d                      # optional: PostgreSQL
 
-### 2. Setup Backend
-Navigate to the backend directory and set up the Python environment:
+cd backend
+pip install -r requirements.txt
+# for PostgreSQL: set DATABASE_URL=postgresql+psycopg://postgres:password@localhost:5432/adn_db
+python seed.py                            # prints the demo users and their password
+uvicorn app.main:app --reload
+
+cd ../frontend
+npm install
+npm run dev                               # http://localhost:5173
+```
+
+Without `DATABASE_URL`, it uses a local SQLite file.
+
+| Setting | Default |
+|---|---|
+| `SECRET_KEY` | Random, so logins end when the server restarts |
+| `CORS_ORIGINS` | `http://localhost:5173` |
+| `VITE_API_URL` | `http://localhost:8000` |
+
+## Tests
+
 ```bash
 cd backend
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
-# Run migrations and start the server
-python main.py
+pip install -r requirements-dev.txt
+pytest
 ```
 
-### 3. Setup Frontend
-Navigate to the frontend directory:
-```bash
-cd frontend
-npm install
-npm run dev
-```
-The application will be available at `http://localhost:5173`.
+They run on SQLite by default. Set `DATABASE_URL` to run them on PostgreSQL, as CI does. **They erase that database**, so never point them at real data.
 
-## 📖 User Manual
+## Known limits
 
-### Roles & Responsibilities
-
-The system relies on role-based access to ensure separation of duties:
-
-1. **Requester**: Responsible for creating initial demand requests for items.
-2. **Control Officer (Validation)**: Reviews demands for accuracy, necessity, and budget availability. Can approve or reject demands.
-3. **Store Keeper (Vouchers)**: Processes approved demands, allocates stock, and generates issue vouchers.
-4. **Operations (Pack/Dispatch)**: Physically packs the items and dispatches them, updating the system tracking.
-
-### Dashboard Overviews
-
-- **Demands Dashboard**: Central hub for creating and tracking the status of your item requests.
-- **Validation Dashboard**: Specialized view for Control Officers to quickly parse through pending approvals.
-- **Voucher Dashboard**: Interface for Store Keepers to manage stock allocation and voucher generation.
-- **Operations Dashboard**: Workflow tools for managing the physical packing and shipping of items.
-- **Analytics & Search**: High-level metrics, stock level forecasting, and historical data retrieval using interactive charts.
-
-### Common Tasks
-
-#### Creating a Demand
-1. Navigate to the **Demands Dashboard**.
-2. Click **Create New Demand**.
-3. Fill in the required item codes, quantities, and justifications.
-4. Submit. The demand will transition to the `PendingValidation` state.
-
-#### Validating a Demand
-1. Log in as a Control Officer and navigate to the **Validation Dashboard**.
-2. Select a pending demand.
-3. Review the items and quantities.
-4. Click **Approve** or **Reject** with comments.
-
-## 🛠 Technology Stack
-
-- **Frontend**: React 19, TypeScript, Vite, React Router, Recharts
-- **Backend**: Python, PostgreSQL, Redis
-- **Tooling**: Docker, npm, Oxlint
+- There are no migrations. Databases from earlier versions must be recreated.
+- Users are added by the seed script. There is no user management screen or login rate limit.
+- The material, unit and depot lists are copied into the frontend instead of fetched.
+- The frontend has a type-checked build but no tests of its own.

@@ -9,6 +9,7 @@ class AuditLog(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     action = Column(String, index=True)
+    demand_id = Column(UUID(as_uuid=True), index=True)
     timestamp = Column(DateTime, default=datetime.utcnow)
     old_value = Column(JSON, nullable=True)
     new_value = Column(JSON, nullable=True)

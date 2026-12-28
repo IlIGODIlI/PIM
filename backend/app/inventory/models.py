@@ -1,10 +1,16 @@
 import uuid
-from sqlalchemy import Column, String, Integer, ForeignKey
+from sqlalchemy import CheckConstraint, Column, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from app.core.database import Base
 
 class StockLedger(Base):
     __tablename__ = "stock_ledger"
+    # The database refuses impossible stock even if application code has a bug
+    __table_args__ = (
+        UniqueConstraint("depot_id", "material_id", "condition"),
+        CheckConstraint("quantity_available >= 0"),
+        CheckConstraint("quantity_reserved >= 0"),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     depot_id = Column(UUID(as_uuid=True), ForeignKey("depots.id"))
     material_id = Column(UUID(as_uuid=True), ForeignKey("materials.id"))

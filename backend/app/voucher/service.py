@@ -1,77 +1,78 @@
 import uuid
-from sqlalchemy.orm import Session
+
 from fastapi import HTTPException
-from app.voucher.models import Voucher
-from app.demand.models import Demand
-from app.audit.models import AuditLog
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from app.audit.service import record
 from app.core.sequence import generate_document_sequence
+from app.demand.service import _move, get_or_404
+from app.inventory.models import NonAvailabilityCertificate, StockLedger
+from app.voucher.models import Voucher
 
-def generate_voucher_number(db: Session) -> str:
-    count = db.query(Voucher).count()
-    return f"VCH-{2000 + count + 1}"
 
-def create_voucher_from_demand(db: Session, demand_id: uuid.UUID, user_id: uuid.UUID):
-    demand = db.query(Demand).filter(Demand.id == demand_id).first()
-    if not demand:
-        raise HTTPException(status_code=404, detail="Demand not found")
-    if demand.status != "Approved":
-        raise HTTPException(status_code=400, detail="Only Approved demands can be vouchered")
-        
-    # Check if voucher already exists
-    existing_voucher = db.query(Voucher).filter(Voucher.demand_id == demand_id).first()
-    if existing_voucher:
-        raise HTTPException(status_code=400, detail="Voucher already generated for this demand")
+def reserve_stock(db: Session, depot_id, material_id, condition: str, wanted: int) -> int:
+    """Move up to ``wanted`` units from available to reserved. Returns how many moved.
 
-    vch_num = generate_document_sequence(db, "IVR")
-    voucher = Voucher(
-        voucher_number=vch_num,
-        demand_id=demand.id,
-        generated_by=user_id
-    )
+    The WHERE clause rechecks the amount inside the update itself. If another
+    voucher took stock in the meantime, no row matches and we look again, so the
+    same item can't be promised twice.
+    """
+    where = (StockLedger.depot_id == depot_id, StockLedger.material_id == material_id,
+             StockLedger.condition == condition)
+    for _ in range(50):
+        available = db.query(StockLedger.quantity_available).filter(*where).scalar() or 0
+        take = min(available, wanted)
+        if take <= 0:
+            return 0
+        moved = db.execute(
+            update(StockLedger)
+            .where(*where, StockLedger.quantity_available >= take)
+            .values(quantity_available=StockLedger.quantity_available - take,
+                    quantity_reserved=StockLedger.quantity_reserved + take)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        if moved:
+            return take
+    raise HTTPException(status_code=503, detail="Stock is changing too quickly. Please try again.")
+
+
+def create_voucher_from_demand(db: Session, demand_id: uuid.UUID, user_id: uuid.UUID) -> Voucher:
+    demand = get_or_404(db, demand_id)
+    _move(db, demand, "Approved", "Vouchered")
+
+    voucher = Voucher(voucher_number=generate_document_sequence(db, "IVR"),
+                      demand_id=demand.id, generated_by=user_id)
     db.add(voucher)
     db.flush()
-    
-    from app.inventory.models import StockLedger, NonAvailabilityCertificate
-    for item in demand.items:
-        # Filter for the requested condition (defaults to Serviceable)
-        ledger = db.query(StockLedger).filter(
-            StockLedger.depot_id == demand.issuing_depot_id,
-            StockLedger.material_id == item.material_id,
-            StockLedger.condition == item.condition
-        ).first()
-        
-        req_qty = item.quantity_authorized
-        available = ledger.quantity_available if ledger else 0
-        
-        if available >= req_qty:
-            if ledger:
-                ledger.quantity_available -= req_qty
-                ledger.quantity_reserved += req_qty
-        else:
-            if ledger and available > 0:
-                ledger.quantity_available -= available
-                ledger.quantity_reserved += available
-                
-            shortfall = req_qty - available
-            if shortfall > 0:
-                nac_num = generate_document_sequence(db, "NAC")
-                nac = NonAvailabilityCertificate(
-                    nac_number=nac_num,
-                    voucher_id=voucher.id,
-                    demand_id=demand.id,
-                    material_id=item.material_id,
-                    shortfall_qty=shortfall
-                )
-                db.add(nac)
-    
-    demand.status = "Vouchered"
-    
-    log = AuditLog(user_id=user_id, action="Voucher Generated", new_value={"voucher_id": str(voucher.id)})
-    db.add(log)
-    
+
+    # A fixed order stops two vouchers from each waiting for a row the other holds
+    for item in sorted(demand.items, key=lambda i: (str(i.material_id), i.condition or "")):
+        wanted = item.quantity_authorized or 0
+        item.quantity_reserved = reserve_stock(
+            db, demand.issuing_depot_id, item.material_id, item.condition, wanted)
+        if item.quantity_reserved < wanted:
+            db.add(NonAvailabilityCertificate(
+                nac_number=generate_document_sequence(db, "NAC"),
+                voucher_id=voucher.id,
+                demand_id=demand.id,
+                material_id=item.material_id,
+                shortfall_qty=wanted - item.quantity_reserved,
+            ))
+
+    record(db, user_id, f"{voucher.voucher_number} issued for {demand.demand_number}", demand.id,
+           notify=demand.created_by)
     db.commit()
     db.refresh(voucher)
     return voucher
+
+
+def get_voucher_or_404(db: Session, voucher_id: uuid.UUID) -> Voucher:
+    voucher = db.query(Voucher).filter(Voucher.id == voucher_id).first()
+    if not voucher:
+        raise HTTPException(status_code=404, detail="Voucher not found")
+    return voucher
+
 
 def generate_voucher_pdf(db: Session, voucher_id: uuid.UUID):
     import io
@@ -97,7 +98,7 @@ def generate_voucher_pdf(db: Session, voucher_id: uuid.UUID):
     from app.master.models import Unit, Depot
     unit = db.query(Unit).filter(Unit.id == demand.requesting_unit_id).first()
     depot = db.query(Depot).filter(Depot.id == demand.issuing_depot_id).first()
-    unit_name = unit.name if unit else "15 JAK LI"
+    unit_name = unit.name if unit else "Unknown unit"
     depot_name = depot.name if depot else "Central Depot"
 
     # Left Column
@@ -110,7 +111,7 @@ def generate_voucher_pdf(db: Session, voucher_id: uuid.UUID):
     p.drawString(left_x, y, "From")
     p.drawString(left_x + 80, y, f": {unit_name}")
     p.drawString(left_x, y-line_height, "NRS")
-    p.drawString(left_x + 80, y-line_height, ": Jammu Tawi")
+    p.drawString(left_x + 80, y-line_height, f": {unit.location if unit else '-'}")
     p.drawString(left_x, y-2*line_height, "Authority")
     p.drawString(left_x + 80, y-2*line_height, f": {demand.items[0].authority if demand.items else 'N/A'}")
     p.drawString(left_x, y-3*line_height, "Demand No")
@@ -182,8 +183,8 @@ def generate_voucher_pdf(db: Session, voucher_id: uuid.UUID):
         p.drawString(202, text_y, "Auto populated")
         p.drawString(302, text_y, "-")
         p.drawString(352, text_y, str(item.quantity_demanded))
-        p.drawString(412, text_y, str(item.quantity_authorized or item.quantity_demanded))
-        p.drawString(462, text_y, "0")
+        p.drawString(412, text_y, str(item.quantity_reserved or 0))
+        p.drawString(462, text_y, str((item.quantity_authorized or 0) - (item.quantity_reserved or 0)))
         p.drawString(512, text_y, "Nos")
         
         current_y -= item_row_height

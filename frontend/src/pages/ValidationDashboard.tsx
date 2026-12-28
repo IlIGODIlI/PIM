@@ -1,19 +1,8 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import api from '../services/api';
+import api, { errorMessage, openPdf } from '../services/api';
+import { DEPOTS, MATERIALS, UNITS, depotName, materialsById, unitName } from '../data';
 
-const inventoryItems: Record<string, any> = {
-  "a0000000-0000-0000-0000-000000000001": { desc: "Boots, Combat", au: "Prs", part_no: "MTRL-01" },
-  "a0000000-0000-0000-0000-000000000002": { desc: "Combat Dress", au: "Nos", part_no: "MTRL-02" },
-  "a0000000-0000-0000-0000-000000000003": { desc: "Sleeping Bag", au: "Nos", part_no: "MTRL-03" },
-  "a0000000-0000-0000-0000-000000000004": { desc: "Rucksack", au: "Nos", part_no: "MTRL-04" },
-  "a0000000-0000-0000-0000-000000000005": { desc: "Helmet, Ballistic", au: "Nos", part_no: "MTRL-05" },
-  "a0000000-0000-0000-0000-000000000006": { desc: "Jacket, Extreme Cold Weather", au: "Nos", part_no: "MTRL-06" },
-  "a0000000-0000-0000-0000-000000000007": { desc: "Gloves, Woolen", au: "Prs", part_no: "MTRL-07" },
-  "a0000000-0000-0000-0000-000000000008": { desc: "Socks, Worsted", au: "Prs", part_no: "MTRL-08" },
-  "a0000000-0000-0000-0000-000000000009": { desc: "Belt, Web", au: "Nos", part_no: "MTRL-09" },
-  "a0000000-0000-0000-0000-000000000010": { desc: "Cap, FS", au: "Nos", part_no: "MTRL-10" },
-};
 
 const ValidationDashboard = () => {
   const [demands, setDemands] = useState<any[]>([]);
@@ -26,21 +15,13 @@ const ValidationDashboard = () => {
   const [filterMaterial, setFilterMaterial] = useState('');
   const [filterBrigade, setFilterBrigade] = useState('');
 
-  const getUnitForBrigade = (brigade: string) => {
-    if (!brigade) return '15 JAK LI';
-    if (brigade === 'X Brigade') return '15 JAK LI';
-    if (brigade === 'Y Brigade') return '5 Rajput';
-    if (brigade === 'Z Brigade') return '9 Dogra';
-    return '15 JAK LI';
-  };
-
   useEffect(() => {
     fetchDemands();
   }, []);
 
   const fetchDemands = async () => {
-    const res = await api.get('/demands/');
-    setDemands(res.data.filter((d: any) => d.status === 'Submitted'));
+    const res = await api.get('/demands/', { params: { status: 'Submitted', limit: 200 } });
+    setDemands(res.data);
   };
 
   const handleAction = async (id: string, action: 'approve' | 'reject') => {
@@ -50,7 +31,7 @@ const ValidationDashboard = () => {
       setNotes('');
       fetchDemands();
     } catch (e) {
-      alert("Action failed. Check console for details.");
+      alert(errorMessage(e, "Action failed."));
     }
   };
 
@@ -65,25 +46,18 @@ const ValidationDashboard = () => {
     }
   };
 
-  const getDepotName = (depotId: string) => {
-    if (!depotId) return 'Central Depot';
-    if (depotId.includes('33333333')) return 'Northern Depot';
-    if (depotId.includes('44444444')) return 'Eastern Depot';
-    return 'Central Depot';
-  };
-
   const filteredDemands = useMemo(() => {
     return demands.filter(d => {
-      const depotName = getDepotName(d.issuing_depot_id);
-      const matchDepot = !filterDepot || depotName.toLowerCase().includes(filterDepot.toLowerCase());
+      const depot = depotName(d.issuing_depot_id);
+      const matchDepot = !filterDepot || depot.toLowerCase().includes(filterDepot.toLowerCase());
       
       const matchBrigade = !filterBrigade || (d.brigade && d.brigade.toLowerCase().includes(filterBrigade.toLowerCase()));
       
-      const unitName = getUnitForBrigade(d.brigade);
-      const matchUnit = !filterUnitName || unitName.toLowerCase().includes(filterUnitName.toLowerCase());
+      const unit = unitName(d.requesting_unit_id);
+      const matchUnit = !filterUnitName || unit.toLowerCase().includes(filterUnitName.toLowerCase());
       
       const matchMaterial = !filterMaterial || d.items?.some((item: any) => {
-        const inv = inventoryItems[item.material_id];
+        const inv = materialsById[item.material_id];
         if (inv) {
           return inv.desc.toLowerCase().includes(filterMaterial.toLowerCase()) || 
                  inv.part_no.toLowerCase().includes(filterMaterial.toLowerCase());
@@ -103,35 +77,15 @@ const ValidationDashboard = () => {
       </div>
 
       {/* Datalists for Autofill */}
-      <datalist id="unit-list">
-        <option value="15 JAK LI" />
-        <option value="5 Rajput" />
-        <option value="9 Dogra" />
-      </datalist>
-      <datalist id="depot-list">
-        <option value="Central Depot" />
-        <option value="Northern Depot" />
-        <option value="Eastern Depot" />
-      </datalist>
+      <datalist id="unit-list">{UNITS.map(u => <option key={u.id} value={u.name} />)}</datalist>
+      <datalist id="depot-list">{DEPOTS.map(d => <option key={d.id} value={d.name} />)}</datalist>
       <datalist id="brigade-list">
         <option value="X Brigade" />
         <option value="Y Brigade" />
         <option value="Z Brigade" />
       </datalist>
       <datalist id="material-list-co">
-        {filterMaterial.length > 0 && Object.keys(inventoryItems).map(key => {
-          const inv = inventoryItems[key];
-          const search = filterMaterial.toLowerCase();
-          if (inv.desc.toLowerCase().includes(search) || inv.part_no.toLowerCase().includes(search)) {
-            return (
-              <React.Fragment key={key}>
-                <option value={inv.desc} />
-                <option value={inv.part_no} />
-              </React.Fragment>
-            );
-          }
-          return null;
-        })}
+        {MATERIALS.map(m => <option key={m.id} value={m.desc}>{m.part_no}</option>)}
       </datalist>
 
       <div className="glass-card" style={{ marginBottom: '2rem', padding: '1rem' }}>
@@ -191,7 +145,7 @@ const ValidationDashboard = () => {
             {filteredDemands.map(d => (
               <tr key={d.id}>
                 <td><strong>{d.demand_number}</strong></td>
-                <td>{getUnitForBrigade(d.brigade)}</td>
+                <td>{unitName(d.requesting_unit_id)}</td>
                 <td>{d.brigade || '-'}</td>
                 <td><span className="badge badge-submitted">{d.status}</span></td>
                 <td>{new Date(d.demand_date).toLocaleDateString()}</td>
@@ -223,7 +177,7 @@ const ValidationDashboard = () => {
                   <table className="data-table" style={{ whiteSpace: 'nowrap' }}>
                     <thead>
                       <tr>
-                        <th>Issuing Depot ID</th>
+                        <th>Issuing Depot</th>
                         <th>Mtrl No</th>
                         <th>Description</th>
                         <th>A/U</th>
@@ -238,11 +192,11 @@ const ValidationDashboard = () => {
                     </thead>
                     <tbody>
                       {viewDemand.items?.map((item: any) => {
-                        const inv = inventoryItems[item.material_id] || {};
+                        const inv = materialsById[item.material_id] || {};
                         return (
                           <tr key={item.id}>
-                            <td>{viewDemand.issuing_depot_id?.substring(0, 8)}...</td>
-                            <td>{item.material_id || '-'}</td>
+                            <td>{depotName(viewDemand.issuing_depot_id)}</td>
+                            <td>{inv.part_no || '-'}</td>
                             <td>{inv.desc || 'Unknown Item'}</td>
                             <td>{inv.au || 'Nos'}</td>
                             <td>{item.quantity_demanded}</td>
@@ -292,7 +246,7 @@ const ValidationDashboard = () => {
                 </div>
                 <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
                   <button className="btn btn-outline" onClick={() => setViewDemand(null)}>Close</button>
-                  <button className="btn btn-outline" onClick={() => window.open(`http://127.0.0.1:8000/demands/${viewDemand.id}/pdf`, '_blank')}>Print PDF</button>
+                  <button className="btn btn-outline" onClick={() => openPdf(`/demands/${viewDemand.id}/pdf`)}>Print PDF</button>
                   <button className="btn btn-outline" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }} onClick={() => handleAction(viewDemand.id, 'reject')}>Reject</button>
                   <button className="btn btn-primary" onClick={() => handleAction(viewDemand.id, 'approve')}>Approve</button>
                 </div>
@@ -301,7 +255,7 @@ const ValidationDashboard = () => {
             
             {viewDemand.status !== 'Submitted' && (
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2rem', gap: '1rem' }}>
-                <button className="btn btn-outline" onClick={() => window.open(`http://127.0.0.1:8000/demands/${viewDemand.id}/pdf`, '_blank')}>Print PDF</button>
+                <button className="btn btn-outline" onClick={() => openPdf(`/demands/${viewDemand.id}/pdf`)}>Print PDF</button>
                 <button className="btn btn-outline" onClick={() => setViewDemand(null)}>Close</button>
               </div>
             )}

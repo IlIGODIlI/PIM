@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import api from '../services/api';
+import api, { errorMessage, openPdf } from '../services/api';
 
 const VoucherDashboard = () => {
   const [approvedDemands, setApprovedDemands] = useState<any[]>([]);
@@ -10,8 +10,8 @@ const VoucherDashboard = () => {
   }, []);
 
   const fetchData = async () => {
-    const resDemands = await api.get('/demands/');
-    setApprovedDemands(resDemands.data.filter((d: any) => d.status === 'Approved'));
+    const resDemands = await api.get('/demands/', { params: { status: 'Approved', limit: 200 } });
+    setApprovedDemands(resDemands.data);
     
     const resVouchers = await api.get('/vouchers/');
     setVouchers(resVouchers.data);
@@ -22,13 +22,11 @@ const VoucherDashboard = () => {
       await api.post(`/vouchers/from-demand/${demandId}`);
       fetchData();
     } catch (e: any) {
-      alert(e.response?.data?.detail || "Failed to generate voucher");
+      alert(errorMessage(e, "Failed to generate voucher"));
     }
   };
 
-  const downloadPDF = async (voucherId: string) => {
-    window.open(`http://localhost:8000/vouchers/${voucherId}/pdf`, '_blank');
-  };
+  const downloadPDF = (voucherId: string) => openPdf(`/vouchers/${voucherId}/pdf`);
 
   return (
     <div>

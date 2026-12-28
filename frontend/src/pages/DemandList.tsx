@@ -6,7 +6,7 @@ const DemandList = () => {
   const [demands, setDemands] = useState<any[]>([]);
 
   useEffect(() => {
-    api.get('/demands/').then(res => setDemands(res.data));
+    api.get('/demands/', { params: { limit: 200 } }).then(res => setDemands(res.data));
   }, []);
 
   const getStatusBadge = (status: string) => {
@@ -15,6 +15,8 @@ const DemandList = () => {
       case 'Submitted': return <span className="badge badge-submitted">Submitted</span>;
       case 'Approved': return <span className="badge badge-approved">Approved</span>;
       case 'Vouchered': return <span className="badge badge-vouchered">Vouchered</span>;
+      case 'Rejected': return <span className="badge badge-draft">Rejected</span>;
+      case 'Dispatched': return <span className="badge badge-vouchered">Dispatched</span>;
       case 'Completed': return <span className="badge badge-completed">Completed</span>;
       default: return <span className="badge badge-draft">{status}</span>;
     }

@@ -28,6 +28,7 @@ class DemandItem(Base):
     material_id = Column(UUID(as_uuid=True), ForeignKey("materials.id"))
     quantity_demanded = Column(Integer)
     quantity_authorized = Column(Integer, nullable=True)
+    quantity_reserved = Column(Integer, default=0)  # what was really set aside, which can be less
     part_no = Column(String, nullable=True)
     condition = Column(String, default="Serviceable")
     precedence = Column(String, nullable=True)

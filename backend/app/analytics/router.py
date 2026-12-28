@@ -4,12 +4,15 @@ from app.core.database import get_db
 from app.demand.models import Demand
 from app.voucher.models import Voucher
 
-router = APIRouter()
+from app.auth.dependencies import CONTROL_OFFICER, OPERATIONS, STORE_KEEPER, require
+
+# Totals cover every unit, so units themselves can't read them
+router = APIRouter(dependencies=[Depends(require(CONTROL_OFFICER, STORE_KEEPER, OPERATIONS))])
 
 @router.get("/dashboard-stats")
 def get_stats(db: Session = Depends(get_db)):
     total = db.query(Demand).count()
-    completed = db.query(Demand).filter(Demand.status == 'Approved').count()
+    completed = db.query(Demand).filter(Demand.status == 'Completed').count()
     active = db.query(Demand).filter(Demand.status == 'Draft').count()
     vouchers = db.query(Voucher).count()
     

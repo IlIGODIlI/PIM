@@ -1,77 +1,42 @@
-name: CI/CD Pipeline
-
+name: CI
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
 
 jobs:
-  test-backend:
+  backend:
     runs-on: ubuntu-latest
     services:
       db:
         image: postgres:15-alpine
         env:
-          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
-          POSTGRES_DB: adn_test_db
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-
-      - name: Install Dependencies
-        run: |
-          cd backend
-          python -m pip install --upgrade pip
-          # pip install -r requirements.txt (will be added once created)
-
-      - name: Run Linter (Ruff/Flake8)
-        run: |
-          # ruff check backend
-
-      - name: Run Tests
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
         env:
-          DATABASE_URL: postgresql://postgres:password@localhost:5432/adn_test_db
-        run: |
-          cd backend
-          # pytest
+          DATABASE_URL: postgresql+psycopg://postgres:password@localhost:5432/test
 
-  test-frontend:
+  frontend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-
-      - name: Install Dependencies
-        run: |
-          cd frontend
-          rm -f package-lock.json
-          npm install
-
-      - name: Run Linter
-        run: |
-          cd frontend
-          rm -rf node_modules/oxlint node_modules/@oxlint
-          npx -y oxlint@latest
-
-      - name: Run Build
-        run: |
-          cd frontend
-          npm run build
+          node-version: 22
+      - run: npm ci
+      - run: npm run build

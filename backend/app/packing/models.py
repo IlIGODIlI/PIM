@@ -9,7 +9,7 @@ class PackingNote(Base):
     __tablename__ = "packing_notes"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     packing_note_number = Column(String, unique=True, index=True)
-    voucher_id = Column(UUID(as_uuid=True), ForeignKey("vouchers.id"))
+    voucher_id = Column(UUID(as_uuid=True), ForeignKey("vouchers.id"), unique=True)
     packed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     packing_date = Column(DateTime, default=datetime.utcnow)
     
