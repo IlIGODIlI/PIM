@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.auth.throttle import login_throttle  # noqa: E402
 from app.core.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from seed import seed  # noqa: E402
@@ -40,6 +41,7 @@ def client():
 
 @pytest.fixture(autouse=True)
 def fresh_database():
+    login_throttle._failures.clear()
     Base.metadata.drop_all(engine)
     seed(PASSWORD)
 

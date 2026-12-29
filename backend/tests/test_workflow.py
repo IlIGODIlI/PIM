@@ -154,3 +154,12 @@ def test_document_numbers_are_unique():
             return value
 
     assert len(set(in_parallel(number))) == 12
+
+
+def test_repeated_wrong_passwords_are_blocked(client):
+    def attempt(name, password):
+        return client.post("/auth/login", data={"username": name, "password": password}).status_code
+
+    assert [attempt("admin", "guess") for _ in range(10)] == [401] * 10
+    assert attempt("ADMIN", "test-password") == attempt("admin", "test-password") == 429
+    assert attempt("unit", "test-password") == 200  # other users are not affected

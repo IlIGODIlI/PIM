@@ -66,6 +66,7 @@ They run on SQLite by default. Set `DATABASE_URL` to run them on PostgreSQL, as 
 ## Known limits
 
 - There are no migrations. Databases from earlier versions must be recreated.
-- Users are added by the seed script. There is no user management screen or login rate limit.
+- Users are added by the seed script. There is no user management screen.
+- Ten wrong passwords block a user and address for five minutes. The count is kept in memory, per server process.
 - The material, unit and depot lists are copied into the frontend instead of fetched.
 - The frontend has a type-checked build but no tests of its own.
